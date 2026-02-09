@@ -1,4 +1,5 @@
 import os
+import hashlib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, desc
 
 from db import Base, engine, get_db
-from models import Site, Person, PresenceEvent, EventType
+from models import Site, Person, PresenceEvent, EventType, AppUser, AuditLog
 
 app = FastAPI(title="Presenze", version="0.1.0")
 app.add_middleware(
@@ -25,6 +26,7 @@ UI_PATH = BASE_DIR / "ui" / "index.html"
 LOGIN_PATH = BASE_DIR / "ui" / "login.html"
 ADMIN_USER = os.getenv("APP_ADMIN_USER", "admin")
 ADMIN_PASS = os.getenv("APP_ADMIN_PASS", "admin")
+PASSWORD_SALT = os.getenv("APP_PASSWORD_SALT", "dev-password-salt")
 
 INIT_DB = os.getenv("APP_INIT_DB", "true").lower() == "true"
 
@@ -47,8 +49,33 @@ class Punch(BaseModel):
     person_id: Optional[int] = None
     badge_code: Optional[str] = None
 
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=120)
+    password: str = Field(min_length=4, max_length=120)
+
 def now_utc():
     return datetime.now(timezone.utc)
+
+def hash_password(password: str) -> str:
+    salted = f"{PASSWORD_SALT}:{password}".encode("utf-8")
+    return hashlib.sha256(salted).hexdigest()
+
+def log_action(
+    db: Session,
+    request: Request,
+    action: str,
+    details: Optional[str] = None,
+    username: Optional[str] = None,
+):
+    user = username or request.session.get("user")
+    entry = AuditLog(
+        username=user,
+        action=action,
+        details=details,
+        ip_address=request.client.host if request.client else None,
+    )
+    db.add(entry)
+    db.commit()
 
 @app.get("/health")
 def health():
@@ -67,14 +94,24 @@ def login_page(request: Request):
     return HTMLResponse(html.replace("{{error}}", "Credenziali non valide." if error else ""))
 
 @app.post("/login")
-def login(request: Request, username: str = Form(...), password: str = Form(...)):
+def login(
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+    db: Session = Depends(get_db),
+):
     if username != ADMIN_USER or password != ADMIN_PASS:
-        return RedirectResponse("/login?error=1", status_code=302)
+        user = db.scalar(select(AppUser).where(AppUser.username == username, AppUser.is_active == True))
+        if not user or user.password_hash != hash_password(password):
+            log_action(db, request, "login_failed", f"username={username}", username=username)
+            return RedirectResponse("/login?error=1", status_code=302)
     request.session["user"] = username
+    log_action(db, request, "login_success", f"username={username}", username=username)
     return RedirectResponse("/", status_code=302)
 
 @app.post("/logout")
-def logout(request: Request):
+def logout(request: Request, db: Session = Depends(get_db)):
+    log_action(db, request, "logout")
     request.session.clear()
     return RedirectResponse("/login", status_code=302)
 
@@ -87,6 +124,7 @@ def ui(request: Request):
 @app.post("/sites")
 def create_site(
     payload: SiteCreate,
+    request: Request,
     db: Session = Depends(get_db),
     _: None = Depends(require_auth),
 ):
@@ -97,6 +135,7 @@ def create_site(
     db.add(s)
     db.commit()
     db.refresh(s)
+    log_action(db, request, "site_created", f"id={s.id} name={s.name}")
     return s
 
 @app.get("/sites")
@@ -109,6 +148,7 @@ def list_sites(
 @app.post("/people")
 def create_person(
     payload: PersonCreate,
+    request: Request,
     db: Session = Depends(get_db),
     _: None = Depends(require_auth),
 ):
@@ -125,6 +165,7 @@ def create_person(
         db.rollback()
         raise HTTPException(status_code=400, detail="Invalid data (badge may be duplicate in same site)")
     db.refresh(p)
+    log_action(db, request, "person_created", f"id={p.id} full_name={p.full_name}")
     return p
 
 @app.get("/people")
@@ -161,6 +202,7 @@ def last_event(db: Session, site_id: int, person_id: int) -> Optional[PresenceEv
 @app.post("/enter")
 def enter(
     payload: Punch,
+    request: Request,
     db: Session = Depends(get_db),
     _: None = Depends(require_auth),
 ):
@@ -173,11 +215,13 @@ def enter(
     db.add(ev)
     db.commit()
     db.refresh(ev)
+    log_action(db, request, "presence_in", f"person_id={p.id} site_id={payload.site_id}")
     return {"event_id": ev.id, "person_id": p.id, "site_id": payload.site_id, "event_type": ev.event_type, "ts": ev.ts}
 
 @app.post("/exit")
 def exit_(
     payload: Punch,
+    request: Request,
     db: Session = Depends(get_db),
     _: None = Depends(require_auth),
 ):
@@ -190,7 +234,66 @@ def exit_(
     db.add(ev)
     db.commit()
     db.refresh(ev)
+    log_action(db, request, "presence_out", f"person_id={p.id} site_id={payload.site_id}")
     return {"event_id": ev.id, "person_id": p.id, "site_id": payload.site_id, "event_type": ev.event_type, "ts": ev.ts}
+
+@app.get("/users")
+def list_users(
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
+    users = db.scalars(select(AppUser).order_by(AppUser.username)).all()
+    return [
+        {
+            "id": user.id,
+            "username": user.username,
+            "is_active": user.is_active,
+            "created_at": user.created_at,
+        }
+        for user in users
+    ]
+
+@app.post("/users")
+def create_user(
+    payload: UserCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
+    existing = db.scalar(select(AppUser).where(AppUser.username == payload.username))
+    if existing:
+        raise HTTPException(status_code=409, detail="User already exists")
+    user = AppUser(username=payload.username, password_hash=hash_password(payload.password))
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    log_action(db, request, "user_created", f"id={user.id} username={user.username}")
+    return {
+        "id": user.id,
+        "username": user.username,
+        "is_active": user.is_active,
+        "created_at": user.created_at,
+    }
+
+@app.get("/audit-logs")
+def list_audit_logs(
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
+    safe_limit = max(1, min(limit, 500))
+    logs = db.scalars(select(AuditLog).order_by(desc(AuditLog.ts)).limit(safe_limit)).all()
+    return [
+        {
+            "id": entry.id,
+            "ts": entry.ts,
+            "username": entry.username,
+            "action": entry.action,
+            "details": entry.details,
+            "ip_address": entry.ip_address,
+        }
+        for entry in logs
+    ]
 
 @app.get("/status/site/{site_id}")
 def status_site(

@@ -137,6 +137,10 @@
         border-radius: 10px;
         font-size: 13px;
       }
+      .scroll {
+        max-height: 260px;
+        overflow-y: auto;
+      }
     </style>
   </head>
   <body>
@@ -234,6 +238,57 @@
             <tbody id="statusTable"></tbody>
           </table>
         </section>
+        <section class="card">
+          <h2>Gestione utenti</h2>
+          <div class="row">
+            <div>
+              <label for="newUsername">Username</label>
+              <input id="newUsername" placeholder="es. mario" />
+            </div>
+            <div>
+              <label for="newPassword">Password</label>
+              <input id="newPassword" type="password" placeholder="••••••" />
+            </div>
+          </div>
+          <button id="createUser">Crea utente</button>
+          <div id="userResult" class="result" hidden></div>
+          <div class="status" style="margin-top: 16px;">
+            <strong>Utenti registrati</strong>
+            <button class="refresh" id="refreshUsers">Aggiorna</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Username</th>
+                  <th>Attivo</th>
+                  <th>Creato</th>
+                </tr>
+              </thead>
+              <tbody id="userTable"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <div class="status">
+            <h2>Audit log</h2>
+            <button class="refresh" id="refreshAudit">Aggiorna log</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Utente</th>
+                  <th>Azione</th>
+                  <th>Dettagli</th>
+                  <th>IP</th>
+                </tr>
+              </thead>
+              <tbody id="auditTable"></tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </main>
     <script>
@@ -243,10 +298,13 @@
       const punchPerson = document.getElementById("punchPerson");
       const statusTable = document.getElementById("statusTable");
       const statusCount = document.getElementById("statusCount");
+      const userTable = document.getElementById("userTable");
+      const auditTable = document.getElementById("auditTable");
 
       const siteResult = document.getElementById("siteResult");
       const personResult = document.getElementById("personResult");
       const punchResult = document.getElementById("punchResult");
+      const userResult = document.getElementById("userResult");
 
       const showResult = (el, message, ok = true) => {
         el.hidden = false;
@@ -304,6 +362,32 @@
         `).join("");
       }
 
+      async function refreshUsers() {
+        const res = await fetch("/users");
+        const users = await res.json();
+        userTable.innerHTML = users.map(u => `
+          <tr>
+            <td>${u.username}</td>
+            <td>${u.is_active ? "Sì" : "No"}</td>
+            <td>${u.created_at ? new Date(u.created_at).toLocaleString("it-IT") : "-"}</td>
+          </tr>
+        `).join("");
+      }
+
+      async function refreshAudit() {
+        const res = await fetch("/audit-logs?limit=150");
+        const logs = await res.json();
+        auditTable.innerHTML = logs.map(l => `
+          <tr>
+            <td>${l.ts ? new Date(l.ts).toLocaleString("it-IT") : "-"}</td>
+            <td>${l.username || "-"}</td>
+            <td>${l.action}</td>
+            <td>${l.details || "-"}</td>
+            <td>${l.ip_address || "-"}</td>
+          </tr>
+        `).join("");
+      }
+
       document.getElementById("createSite").addEventListener("click", async () => {
         const name = document.getElementById("siteName").value.trim();
         const city = document.getElementById("siteCity").value.trim();
@@ -344,6 +428,26 @@
         await refreshStatus();
       });
 
+      document.getElementById("createUser").addEventListener("click", async () => {
+        const username = document.getElementById("newUsername").value.trim();
+        const password = document.getElementById("newPassword").value.trim();
+        if (!username || !password) {
+          return showResult(userResult, "Inserisci username e password.", false);
+        }
+        const res = await fetch("/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(userResult, err.detail || "Errore creazione utente.", false);
+        }
+        const data = await res.json();
+        showResult(userResult, `Utente creato: ${data.username}`);
+        await refreshUsers();
+      });
+
       async function sendPunch(endpoint) {
         const siteId = punchSite.value;
         const personId = punchPerson.value;
@@ -371,10 +475,14 @@
       document.getElementById("enterBtn").addEventListener("click", () => sendPunch("/enter"));
       document.getElementById("exitBtn").addEventListener("click", () => sendPunch("/exit"));
       document.getElementById("refreshStatus").addEventListener("click", refreshStatus);
+      document.getElementById("refreshUsers").addEventListener("click", refreshUsers);
+      document.getElementById("refreshAudit").addEventListener("click", refreshAudit);
       siteSelect.addEventListener("change", refreshStatus);
       punchSite.addEventListener("change", refreshPeople);
 
       fetchSites();
+      refreshUsers();
+      refreshAudit();
     </script>
   </body>
 </html>
