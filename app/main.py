@@ -34,6 +34,25 @@ INIT_DB = os.getenv("APP_INIT_DB", "true").lower() == "true"
 def startup():
     if INIT_DB:
         Base.metadata.create_all(bind=engine)
+        ensure_user_permissions_column()
+
+def ensure_user_permissions_column():
+    with engine.begin() as conn:
+        dialect = conn.dialect.name
+        if dialect == "postgresql":
+            conn.exec_driver_sql(
+                "ALTER TABLE app_users ADD COLUMN IF NOT EXISTS permissions VARCHAR(255) DEFAULT 'presenze'"
+            )
+            conn.exec_driver_sql(
+                "UPDATE app_users SET permissions = 'presenze' WHERE permissions IS NULL"
+            )
+        elif dialect == "sqlite":
+            result = conn.exec_driver_sql("PRAGMA table_info(app_users)").fetchall()
+            columns = {row[1] for row in result}
+            if "permissions" not in columns:
+                conn.exec_driver_sql(
+                    "ALTER TABLE app_users ADD COLUMN permissions VARCHAR(255) DEFAULT 'presenze'"
+                )
 
 class SiteCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
