@@ -13,13 +13,14 @@ Sono supportate due modalità:
 2. **Chiave API**
    - Per applicazioni desktop o integrazioni.
    - Includi l'header: `X-API-Key: <token>`.
-   - Le chiavi hanno permessi granulari (`presenze`, `utenti`, `audit`).
+  - Le chiavi hanno permessi granulari (`presenze`, `utenti`, `audit`, `storico`).
 
 ## Permessi
 
 - `presenze`: gestione sedi, persone e timbrature.
 - `utenti`: gestione utenti e chiavi API.
 - `audit`: lettura audit log.
+- `storico`: accesso a eventi e riepiloghi di presenza storici.
 
 ## Endpoints
 
@@ -54,6 +55,10 @@ Sono supportate due modalità:
 
 ### Audit
 - `GET /audit-logs?limit=100` → ultimi eventi. (permesso: `audit`)
+
+### Storico presenze
+- `GET /attendance-events?from=&to=&person_id=&site_id=&page=&page_size=` → lista eventi. (permesso: `storico`)
+- `GET /attendance-summary?date=&person_id=&site_id=` → riepilogo giornaliero. (permesso: `storico`)
 
 ### Chiavi API
 - `GET /api-keys` → lista chiavi API. (permesso: `utenti`)

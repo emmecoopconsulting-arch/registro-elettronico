@@ -319,6 +319,7 @@
                 <label><input type="checkbox" id="permPresenze" checked /> Presenze</label>
                 <label><input type="checkbox" id="permUtenti" /> Utenti</label>
                 <label><input type="checkbox" id="permAudit" /> Audit</label>
+                <label><input type="checkbox" id="permStorico" /> Storico</label>
               </div>
             </div>
           </div>
@@ -356,6 +357,7 @@
                 <label><input type="checkbox" id="apiPermPresenze" checked /> Presenze</label>
                 <label><input type="checkbox" id="apiPermUtenti" /> Utenti</label>
                 <label><input type="checkbox" id="apiPermAudit" /> Audit</label>
+                <label><input type="checkbox" id="apiPermStorico" /> Storico</label>
               </div>
             </div>
           </div>
@@ -434,7 +436,8 @@
       const permissionLabels = {
         presenze: "Presenze",
         utenti: "Utenti",
-        audit: "Audit"
+        audit: "Audit",
+        storico: "Storico"
       };
       const activeSessions = new Map();
       let peopleIndex = [];
@@ -510,6 +513,7 @@
                 <label><input type="checkbox" data-perm="presenze" ${perms.has("presenze") ? "checked" : ""}/> P</label>
                 <label><input type="checkbox" data-perm="utenti" ${perms.has("utenti") ? "checked" : ""}/> U</label>
                 <label><input type="checkbox" data-perm="audit" ${perms.has("audit") ? "checked" : ""}/> A</label>
+                <label><input type="checkbox" data-perm="storico" ${perms.has("storico") ? "checked" : ""}/> S</label>
               </td>
               <td>${u.created_at ? new Date(u.created_at).toLocaleString("it-IT") : "-"}</td>
               <td>
@@ -596,7 +600,8 @@
         const permissions = [
           document.getElementById("permPresenze").checked ? "presenze" : null,
           document.getElementById("permUtenti").checked ? "utenti" : null,
-          document.getElementById("permAudit").checked ? "audit" : null
+          document.getElementById("permAudit").checked ? "audit" : null,
+          document.getElementById("permStorico").checked ? "storico" : null
         ].filter(Boolean);
         if (!username || !password) {
           return showResult(userResult, "Inserisci username e password.", false);
@@ -620,7 +625,8 @@
         const permissions = [
           document.getElementById("apiPermPresenze").checked ? "presenze" : null,
           document.getElementById("apiPermUtenti").checked ? "utenti" : null,
-          document.getElementById("apiPermAudit").checked ? "audit" : null
+          document.getElementById("apiPermAudit").checked ? "audit" : null,
+          document.getElementById("apiPermStorico").checked ? "storico" : null
         ].filter(Boolean);
         if (!name) {
           return showResult(apiKeyResult, "Inserisci un nome per la chiave.", false);

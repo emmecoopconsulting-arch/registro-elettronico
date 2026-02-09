@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import FastAPI, Depends, HTTPException, Request, Form
+from fastapi import FastAPI, Depends, HTTPException, Request, Form, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 from pathlib import Path
@@ -81,6 +81,15 @@ class UserUpdate(BaseModel):
 class ApiKeyCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     permissions: list[str] = Field(default_factory=lambda: ["presenze"])
+
+class AttendanceSummary(BaseModel):
+    person_id: int
+    full_name: str
+    total_events: int
+    in_count: int
+    out_count: int
+    first_event: Optional[datetime]
+    last_event: Optional[datetime]
 
 def now_utc():
     return datetime.now(timezone.utc)
@@ -199,7 +208,7 @@ def me(
 ):
     username = request.session.get("user")
     if username == ADMIN_USER:
-        return {"username": username, "permissions": ["presenze", "utenti", "audit"]}
+        return {"username": username, "permissions": ["presenze", "utenti", "audit", "storico"]}
     user = db.scalar(select(AppUser).where(AppUser.username == username))
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -412,6 +421,108 @@ def list_audit_logs(
         }
         for entry in logs
     ]
+
+@app.get("/attendance-events")
+def list_attendance_events(
+    from_: Optional[str] = Query(default=None, alias="from"),
+    to: Optional[str] = None,
+    person_id: Optional[int] = None,
+    site_id: Optional[int] = None,
+    page: int = 1,
+    page_size: int = 50,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_permission("storico")),
+):
+    filters = []
+    if person_id:
+        filters.append(PresenceEvent.person_id == person_id)
+    if site_id:
+        filters.append(PresenceEvent.site_id == site_id)
+    if from_:
+        try:
+            from_dt = datetime.fromisoformat(from_)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid from date")
+        filters.append(PresenceEvent.ts >= from_dt)
+    if to:
+        try:
+            to_dt = datetime.fromisoformat(to)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid to date")
+        filters.append(PresenceEvent.ts <= to_dt)
+
+    safe_page = max(1, page)
+    safe_size = max(1, min(page_size, 200))
+    query = (
+        select(PresenceEvent)
+        .where(*filters)
+        .order_by(desc(PresenceEvent.ts))
+        .offset((safe_page - 1) * safe_size)
+        .limit(safe_size)
+    )
+    events = db.scalars(query).all()
+    return [
+        {
+            "id": ev.id,
+            "site_id": ev.site_id,
+            "person_id": ev.person_id,
+            "event_type": ev.event_type,
+            "ts": ev.ts,
+        }
+        for ev in events
+    ]
+
+@app.get("/attendance-summary")
+def attendance_summary(
+    date: Optional[str] = None,
+    person_id: Optional[int] = None,
+    site_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_permission("storico")),
+):
+    if date:
+        try:
+            day = datetime.fromisoformat(date).date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date")
+    else:
+        day = datetime.now(timezone.utc).date()
+    start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
+    end = datetime.combine(day, datetime.max.time(), tzinfo=timezone.utc)
+
+    filters = [PresenceEvent.ts >= start, PresenceEvent.ts <= end]
+    if person_id:
+        filters.append(PresenceEvent.person_id == person_id)
+    if site_id:
+        filters.append(PresenceEvent.site_id == site_id)
+
+    events = db.scalars(select(PresenceEvent).where(*filters).order_by(PresenceEvent.ts)).all()
+    people = {p.id: p for p in db.scalars(select(Person)).all()}
+    summaries: dict[int, AttendanceSummary] = {}
+    for ev in events:
+        person = people.get(ev.person_id)
+        if not person:
+            continue
+        summary = summaries.get(ev.person_id)
+        if not summary:
+            summary = AttendanceSummary(
+                person_id=ev.person_id,
+                full_name=person.full_name,
+                total_events=0,
+                in_count=0,
+                out_count=0,
+                first_event=None,
+                last_event=None,
+            )
+            summaries[ev.person_id] = summary
+        summary.total_events += 1
+        if ev.event_type == EventType.IN.value:
+            summary.in_count += 1
+        if ev.event_type == EventType.OUT.value:
+            summary.out_count += 1
+        summary.first_event = summary.first_event or ev.ts
+        summary.last_event = ev.ts
+    return [summary.model_dump() for summary in summaries.values()]
 
 @app.get("/api-keys")
 def list_api_keys(
