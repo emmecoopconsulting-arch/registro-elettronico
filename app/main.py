@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import FastAPI, Depends, HTTPException
+from fastapi.responses import HTMLResponse
+from pathlib import Path
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import select, desc
@@ -11,6 +13,8 @@ from db import Base, engine, get_db
 from models import Site, Person, PresenceEvent, EventType
 
 app = FastAPI(title="Presenze", version="0.1.0")
+BASE_DIR = Path(__file__).resolve().parent
+UI_PATH = BASE_DIR / "ui" / "index.html"
 
 INIT_DB = os.getenv("APP_INIT_DB", "true").lower() == "true"
 
@@ -40,6 +44,10 @@ def now_utc():
 def health():
     return {"ok": True}
 
+@app.get("/", response_class=HTMLResponse)
+def ui():
+    return HTMLResponse(UI_PATH.read_text(encoding="utf-8"))
+
 @app.post("/sites")
 def create_site(payload: SiteCreate, db: Session = Depends(get_db)):
     existing = db.scalar(select(Site).where(Site.name == payload.name))
@@ -50,6 +58,10 @@ def create_site(payload: SiteCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(s)
     return s
+
+@app.get("/sites")
+def list_sites(db: Session = Depends(get_db)):
+    return db.scalars(select(Site).order_by(Site.name)).all()
 
 @app.post("/people")
 def create_person(payload: PersonCreate, db: Session = Depends(get_db)):
@@ -67,6 +79,12 @@ def create_person(payload: PersonCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Invalid data (badge may be duplicate in same site)")
     db.refresh(p)
     return p
+
+@app.get("/people")
+def list_people(site_id: int, db: Session = Depends(get_db)):
+    return db.scalars(
+        select(Person).where(Person.site_id == site_id).order_by(Person.full_name)
+    ).all()
 
 def resolve_person(db: Session, site_id: int, person_id: Optional[int], badge_code: Optional[str]) -> Person:
     if person_id is not None:
