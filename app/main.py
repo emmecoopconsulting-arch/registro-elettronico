@@ -1,5 +1,6 @@
 import os
 import hashlib
+import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, desc
 
 from db import Base, engine, get_db
-from models import Site, Person, PresenceEvent, EventType, AppUser, AuditLog
+from models import Site, Person, PresenceEvent, EventType, AppUser, AuditLog, ApiKey
 
 app = FastAPI(title="Presenze", version="0.1.0")
 app.add_middleware(
@@ -77,11 +78,19 @@ class UserUpdate(BaseModel):
     is_active: Optional[bool] = None
     permissions: Optional[list[str]] = None
 
+class ApiKeyCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    permissions: list[str] = Field(default_factory=lambda: ["presenze"])
+
 def now_utc():
     return datetime.now(timezone.utc)
 
 def hash_password(password: str) -> str:
     salted = f"{PASSWORD_SALT}:{password}".encode("utf-8")
+    return hashlib.sha256(salted).hexdigest()
+
+def hash_api_key(token: str) -> str:
+    salted = f"{PASSWORD_SALT}:{token}".encode("utf-8")
     return hashlib.sha256(salted).hexdigest()
 
 def parse_permissions(raw: Optional[str]) -> set[str]:
@@ -124,14 +133,25 @@ def require_permission(permission: str):
         db: Session = Depends(get_db),
     ):
         user = request.session.get("user")
-        if not user:
-            raise HTTPException(status_code=401, detail="Authentication required")
-        if user == ADMIN_USER:
+        if user:
+            if user == ADMIN_USER:
+                return
+            record = db.scalar(select(AppUser).where(AppUser.username == user, AppUser.is_active == True))
+            if not record:
+                raise HTTPException(status_code=403, detail="User inactive")
+            if permission not in parse_permissions(record.permissions):
+                raise HTTPException(status_code=403, detail="Permission denied")
             return
-        record = db.scalar(select(AppUser).where(AppUser.username == user, AppUser.is_active == True))
-        if not record:
-            raise HTTPException(status_code=403, detail="User inactive")
-        if permission not in parse_permissions(record.permissions):
+        api_key = request.headers.get("X-API-Key")
+        if not api_key:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        key_hash = hash_api_key(api_key)
+        key = db.scalar(
+            select(ApiKey).where(ApiKey.key_hash == key_hash, ApiKey.revoked_at == None)
+        )
+        if not key:
+            raise HTTPException(status_code=403, detail="Invalid API key")
+        if permission not in parse_permissions(key.permissions):
             raise HTTPException(status_code=403, detail="Permission denied")
     return checker
 
@@ -392,6 +412,64 @@ def list_audit_logs(
         }
         for entry in logs
     ]
+
+@app.get("/api-keys")
+def list_api_keys(
+    db: Session = Depends(get_db),
+    _: None = Depends(require_permission("utenti")),
+):
+    keys = db.scalars(select(ApiKey).order_by(desc(ApiKey.created_at))).all()
+    return [
+        {
+            "id": key.id,
+            "name": key.name,
+            "permissions": sorted(parse_permissions(key.permissions)),
+            "created_at": key.created_at,
+            "revoked_at": key.revoked_at,
+        }
+        for key in keys
+    ]
+
+@app.post("/api-keys")
+def create_api_key(
+    payload: ApiKeyCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_permission("utenti")),
+):
+    token = secrets.token_urlsafe(32)
+    key = ApiKey(
+        name=payload.name,
+        key_hash=hash_api_key(token),
+        permissions=serialize_permissions(payload.permissions),
+    )
+    db.add(key)
+    db.commit()
+    db.refresh(key)
+    log_action(db, request, "api_key_created", f"id={key.id} name={key.name}")
+    return {
+        "id": key.id,
+        "name": key.name,
+        "permissions": sorted(parse_permissions(key.permissions)),
+        "created_at": key.created_at,
+        "token": token,
+    }
+
+@app.delete("/api-keys/{key_id}")
+def revoke_api_key(
+    key_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_permission("utenti")),
+):
+    key = db.get(ApiKey, key_id)
+    if not key:
+        raise HTTPException(status_code=404, detail="API key not found")
+    if key.revoked_at is None:
+        key.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+        log_action(db, request, "api_key_revoked", f"id={key.id} name={key.name}")
+    return {"ok": True}
 
 @app.get("/status/site/{site_id}")
 def status_site(

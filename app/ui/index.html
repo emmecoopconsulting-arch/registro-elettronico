@@ -343,6 +343,43 @@
             </table>
           </div>
         </section>
+        <section class="card">
+          <h2>Chiavi API</h2>
+          <div class="row">
+            <div>
+              <label for="apiKeyName">Nome chiave</label>
+              <input id="apiKeyName" placeholder="Es. Desktop reception" />
+            </div>
+            <div>
+              <label>Permessi</label>
+              <div class="row">
+                <label><input type="checkbox" id="apiPermPresenze" checked /> Presenze</label>
+                <label><input type="checkbox" id="apiPermUtenti" /> Utenti</label>
+                <label><input type="checkbox" id="apiPermAudit" /> Audit</label>
+              </div>
+            </div>
+          </div>
+          <button id="createApiKey">Crea chiave</button>
+          <div id="apiKeyResult" class="result" hidden></div>
+          <div class="status" style="margin-top: 16px;">
+            <strong>Chiavi attive</strong>
+            <button class="refresh" id="refreshApiKeys">Aggiorna</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th>Permessi</th>
+                  <th>Creata</th>
+                  <th>Revocata</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="apiKeysTable"></tbody>
+            </table>
+          </div>
+        </section>
       </div>
       <div class="grid" data-section="audit">
         <section class="card">
@@ -378,18 +415,21 @@
       const userTable = document.getElementById("userTable");
       const auditTable = document.getElementById("auditTable");
       const liveTable = document.getElementById("liveTable");
+      const apiKeysTable = document.getElementById("apiKeysTable");
 
       const siteResult = document.getElementById("siteResult");
       const personResult = document.getElementById("personResult");
       const punchResult = document.getElementById("punchResult");
       const userResult = document.getElementById("userResult");
       const quickResult = document.getElementById("quickResult");
+      const apiKeyResult = document.getElementById("apiKeyResult");
       const sections = Array.from(document.querySelectorAll("[data-section]"));
       const banner = document.querySelector(".banner");
       const quickName = document.getElementById("quickName");
       const quickEnter = document.getElementById("quickEnter");
       const quickExit = document.getElementById("quickExit");
       const peopleList = document.getElementById("peopleList");
+      const apiKeyName = document.getElementById("apiKeyName");
 
       const permissionLabels = {
         presenze: "Presenze",
@@ -494,6 +534,22 @@
         `).join("");
       }
 
+      async function refreshApiKeys() {
+        const res = await fetch("/api-keys");
+        const keys = await res.json();
+        apiKeysTable.innerHTML = keys.map(key => `
+          <tr>
+            <td>${key.name}</td>
+            <td>${(key.permissions || []).map(p => permissionLabels[p] || p).join(", ")}</td>
+            <td>${key.created_at ? new Date(key.created_at).toLocaleString("it-IT") : "-"}</td>
+            <td>${key.revoked_at ? new Date(key.revoked_at).toLocaleString("it-IT") : "-"}</td>
+            <td>
+              ${key.revoked_at ? "" : `<button class="warn" data-revoke="${key.id}">Revoca</button>`}
+            </td>
+          </tr>
+        `).join("");
+      }
+
       document.getElementById("createSite").addEventListener("click", async () => {
         const name = document.getElementById("siteName").value.trim();
         const city = document.getElementById("siteCity").value.trim();
@@ -557,6 +613,45 @@
         const data = await res.json();
         showResult(userResult, `Utente creato: ${data.username}`);
         await refreshUsers();
+      });
+
+      document.getElementById("createApiKey").addEventListener("click", async () => {
+        const name = apiKeyName.value.trim();
+        const permissions = [
+          document.getElementById("apiPermPresenze").checked ? "presenze" : null,
+          document.getElementById("apiPermUtenti").checked ? "utenti" : null,
+          document.getElementById("apiPermAudit").checked ? "audit" : null
+        ].filter(Boolean);
+        if (!name) {
+          return showResult(apiKeyResult, "Inserisci un nome per la chiave.", false);
+        }
+        const res = await fetch("/api-keys", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, permissions })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(apiKeyResult, err.detail || "Errore creazione chiave.", false);
+        }
+        const data = await res.json();
+        showResult(apiKeyResult, `Chiave creata: ${data.token}`);
+        await refreshApiKeys();
+      });
+
+      apiKeysTable.addEventListener("click", async (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const button = target.closest("button[data-revoke]");
+        if (!button) return;
+        const keyId = button.getAttribute("data-revoke");
+        const res = await fetch(`/api-keys/${keyId}`, { method: "DELETE" });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(apiKeyResult, err.detail || "Errore revoca chiave.", false);
+        }
+        showResult(apiKeyResult, "Chiave revocata.");
+        await refreshApiKeys();
       });
 
       userTable.addEventListener("click", async (event) => {
@@ -680,6 +775,7 @@
       document.getElementById("refreshStatus").addEventListener("click", refreshStatus);
       document.getElementById("refreshUsers").addEventListener("click", refreshUsers);
       document.getElementById("refreshAudit").addEventListener("click", refreshAudit);
+      document.getElementById("refreshApiKeys").addEventListener("click", refreshApiKeys);
       siteSelect.addEventListener("change", refreshStatus);
       punchSite.addEventListener("change", refreshPeople);
 
@@ -712,6 +808,7 @@
       fetchSites();
       refreshUsers();
       refreshAudit();
+      refreshApiKeys();
       initPermissions();
       setInterval(updateDurations, 1000);
     </script>

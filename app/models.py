@@ -65,3 +65,13 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(120), index=True)
     details: Mapped[str | None] = mapped_column(Text, nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+class ApiKey(Base):
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), index=True)
+    key_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    permissions: Mapped[str] = mapped_column(String(255), default="presenze")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow, index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
