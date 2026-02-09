@@ -52,6 +52,11 @@ class Punch(BaseModel):
 class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=120)
     password: str = Field(min_length=4, max_length=120)
+    permissions: list[str] = Field(default_factory=lambda: ["presenze"])
+
+class UserUpdate(BaseModel):
+    is_active: Optional[bool] = None
+    permissions: Optional[list[str]] = None
 
 def now_utc():
     return datetime.now(timezone.utc)
@@ -59,6 +64,15 @@ def now_utc():
 def hash_password(password: str) -> str:
     salted = f"{PASSWORD_SALT}:{password}".encode("utf-8")
     return hashlib.sha256(salted).hexdigest()
+
+def parse_permissions(raw: Optional[str]) -> set[str]:
+    if not raw:
+        return set()
+    return {p.strip() for p in raw.split(",") if p.strip()}
+
+def serialize_permissions(perms: list[str]) -> str:
+    normalized = [p.strip() for p in perms if p and p.strip()]
+    return ",".join(sorted(set(normalized)))
 
 def log_action(
     db: Session,
@@ -84,6 +98,23 @@ def health():
 def require_auth(request: Request):
     if not request.session.get("user"):
         raise HTTPException(status_code=401, detail="Authentication required")
+
+def require_permission(permission: str):
+    def checker(
+        request: Request,
+        db: Session = Depends(get_db),
+    ):
+        user = request.session.get("user")
+        if not user:
+            raise HTTPException(status_code=401, detail="Authentication required")
+        if user == ADMIN_USER:
+            return
+        record = db.scalar(select(AppUser).where(AppUser.username == user, AppUser.is_active == True))
+        if not record:
+            raise HTTPException(status_code=403, detail="User inactive")
+        if permission not in parse_permissions(record.permissions):
+            raise HTTPException(status_code=403, detail="Permission denied")
+    return checker
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
@@ -121,12 +152,26 @@ def ui(request: Request):
         return RedirectResponse("/login", status_code=302)
     return HTMLResponse(UI_PATH.read_text(encoding="utf-8"))
 
+@app.get("/me")
+def me(
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
+    username = request.session.get("user")
+    if username == ADMIN_USER:
+        return {"username": username, "permissions": ["presenze", "utenti", "audit"]}
+    user = db.scalar(select(AppUser).where(AppUser.username == username))
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"username": username, "permissions": sorted(parse_permissions(user.permissions))}
+
 @app.post("/sites")
 def create_site(
     payload: SiteCreate,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("presenze")),
 ):
     existing = db.scalar(select(Site).where(Site.name == payload.name))
     if existing:
@@ -141,7 +186,7 @@ def create_site(
 @app.get("/sites")
 def list_sites(
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("presenze")),
 ):
     return db.scalars(select(Site).order_by(Site.name)).all()
 
@@ -150,7 +195,7 @@ def create_person(
     payload: PersonCreate,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("presenze")),
 ):
     # site exists?
     site = db.get(Site, payload.site_id)
@@ -172,7 +217,7 @@ def create_person(
 def list_people(
     site_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("presenze")),
 ):
     return db.scalars(
         select(Person).where(Person.site_id == site_id).order_by(Person.full_name)
@@ -204,7 +249,7 @@ def enter(
     payload: Punch,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("presenze")),
 ):
     p = resolve_person(db, payload.site_id, payload.person_id, payload.badge_code)
     le = last_event(db, payload.site_id, p.id)
@@ -223,7 +268,7 @@ def exit_(
     payload: Punch,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("presenze")),
 ):
     p = resolve_person(db, payload.site_id, payload.person_id, payload.badge_code)
     le = last_event(db, payload.site_id, p.id)
@@ -240,7 +285,7 @@ def exit_(
 @app.get("/users")
 def list_users(
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("utenti")),
 ):
     users = db.scalars(select(AppUser).order_by(AppUser.username)).all()
     return [
@@ -248,6 +293,7 @@ def list_users(
             "id": user.id,
             "username": user.username,
             "is_active": user.is_active,
+            "permissions": sorted(parse_permissions(user.permissions)),
             "created_at": user.created_at,
         }
         for user in users
@@ -258,12 +304,16 @@ def create_user(
     payload: UserCreate,
     request: Request,
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("utenti")),
 ):
     existing = db.scalar(select(AppUser).where(AppUser.username == payload.username))
     if existing:
         raise HTTPException(status_code=409, detail="User already exists")
-    user = AppUser(username=payload.username, password_hash=hash_password(payload.password))
+    user = AppUser(
+        username=payload.username,
+        password_hash=hash_password(payload.password),
+        permissions=serialize_permissions(payload.permissions),
+    )
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -272,14 +322,43 @@ def create_user(
         "id": user.id,
         "username": user.username,
         "is_active": user.is_active,
+        "permissions": sorted(parse_permissions(user.permissions)),
         "created_at": user.created_at,
     }
 
+@app.patch("/users/{user_id}")
+def update_user(
+    user_id: int,
+    payload: UserUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_permission("utenti")),
+):
+    user = db.get(AppUser, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    updates = []
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
+        updates.append(f"is_active={payload.is_active}")
+    if payload.permissions is not None:
+        user.permissions = serialize_permissions(payload.permissions)
+        updates.append(f"permissions={user.permissions}")
+    db.commit()
+    db.refresh(user)
+    log_action(db, request, "user_updated", f"id={user.id} {' '.join(updates)}")
+    return {
+        "id": user.id,
+        "username": user.username,
+        "is_active": user.is_active,
+        "permissions": sorted(parse_permissions(user.permissions)),
+        "created_at": user.created_at,
+    }
 @app.get("/audit-logs")
 def list_audit_logs(
     limit: int = 100,
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("audit")),
 ):
     safe_limit = max(1, min(limit, 500))
     logs = db.scalars(select(AuditLog).order_by(desc(AuditLog.ts)).limit(safe_limit)).all()
@@ -299,7 +378,7 @@ def list_audit_logs(
 def status_site(
     site_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_auth),
+    _: None = Depends(require_permission("presenze")),
 ):
     # elenco persone + stato (IN/OUT) basato sull'ultimo evento
     people = db.scalars(select(Person).where(Person.site_id == site_id).order_by(Person.full_name)).all()

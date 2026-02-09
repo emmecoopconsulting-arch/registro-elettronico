@@ -48,6 +48,27 @@
       header h1 { margin: 0 0 8px; font-size: 28px; }
       header p { margin: 0; opacity: 0.9; }
       main { padding: 24px; max-width: 1200px; margin: 0 auto; }
+      .tabs {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+      .tab-btn {
+        background: var(--card);
+        border: 1px solid var(--border);
+        color: var(--text);
+        padding: 8px 16px;
+        border-radius: 999px;
+        cursor: pointer;
+        font-weight: 600;
+        margin-top: 0;
+      }
+      .tab-btn.active {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+      }
       .grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -156,6 +177,7 @@
       </div>
     </header>
     <main>
+      <div class="tabs" id="tabs"></div>
       <div class="banner card">
         <div>
           <strong>Seleziona sede attiva</strong>
@@ -164,7 +186,7 @@
         <select id="siteSelect"></select>
         <button class="refresh" id="refreshStatus">Aggiorna stato</button>
       </div>
-      <div class="grid">
+      <div class="grid" data-section="presenze">
         <section class="card">
           <h2>Nuova sede</h2>
           <div class="row">
@@ -238,6 +260,8 @@
             <tbody id="statusTable"></tbody>
           </table>
         </section>
+      </div>
+      <div class="grid" data-section="utenti">
         <section class="card">
           <h2>Gestione utenti</h2>
           <div class="row">
@@ -248,6 +272,14 @@
             <div>
               <label for="newPassword">Password</label>
               <input id="newPassword" type="password" placeholder="••••••" />
+            </div>
+            <div>
+              <label>Permessi</label>
+              <div class="row">
+                <label><input type="checkbox" id="permPresenze" checked /> Presenze</label>
+                <label><input type="checkbox" id="permUtenti" /> Utenti</label>
+                <label><input type="checkbox" id="permAudit" /> Audit</label>
+              </div>
             </div>
           </div>
           <button id="createUser">Crea utente</button>
@@ -262,13 +294,17 @@
                 <tr>
                   <th>Username</th>
                   <th>Attivo</th>
+                  <th>Permessi</th>
                   <th>Creato</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody id="userTable"></tbody>
             </table>
           </div>
         </section>
+      </div>
+      <div class="grid" data-section="audit">
         <section class="card">
           <div class="status">
             <h2>Audit log</h2>
@@ -298,6 +334,7 @@
       const punchPerson = document.getElementById("punchPerson");
       const statusTable = document.getElementById("statusTable");
       const statusCount = document.getElementById("statusCount");
+      const tabs = document.getElementById("tabs");
       const userTable = document.getElementById("userTable");
       const auditTable = document.getElementById("auditTable");
 
@@ -305,6 +342,14 @@
       const personResult = document.getElementById("personResult");
       const punchResult = document.getElementById("punchResult");
       const userResult = document.getElementById("userResult");
+      const sections = Array.from(document.querySelectorAll("[data-section]"));
+      const banner = document.querySelector(".banner");
+
+      const permissionLabels = {
+        presenze: "Presenze",
+        utenti: "Utenti",
+        audit: "Audit"
+      };
 
       const showResult = (el, message, ok = true) => {
         el.hidden = false;
@@ -365,13 +410,24 @@
       async function refreshUsers() {
         const res = await fetch("/users");
         const users = await res.json();
-        userTable.innerHTML = users.map(u => `
-          <tr>
-            <td>${u.username}</td>
-            <td>${u.is_active ? "Sì" : "No"}</td>
-            <td>${u.created_at ? new Date(u.created_at).toLocaleString("it-IT") : "-"}</td>
-          </tr>
-        `).join("");
+        userTable.innerHTML = users.map(u => {
+          const perms = new Set(u.permissions || []);
+          return `
+            <tr>
+              <td>${u.username}</td>
+              <td><label><input type="checkbox" data-active ${u.is_active ? "checked" : ""}/> Attivo</label></td>
+              <td>
+                <label><input type="checkbox" data-perm="presenze" ${perms.has("presenze") ? "checked" : ""}/> P</label>
+                <label><input type="checkbox" data-perm="utenti" ${perms.has("utenti") ? "checked" : ""}/> U</label>
+                <label><input type="checkbox" data-perm="audit" ${perms.has("audit") ? "checked" : ""}/> A</label>
+              </td>
+              <td>${u.created_at ? new Date(u.created_at).toLocaleString("it-IT") : "-"}</td>
+              <td>
+                <button class="refresh" data-user="${u.id}">Salva</button>
+              </td>
+            </tr>
+          `;
+        }).join("");
       }
 
       async function refreshAudit() {
@@ -431,13 +487,18 @@
       document.getElementById("createUser").addEventListener("click", async () => {
         const username = document.getElementById("newUsername").value.trim();
         const password = document.getElementById("newPassword").value.trim();
+        const permissions = [
+          document.getElementById("permPresenze").checked ? "presenze" : null,
+          document.getElementById("permUtenti").checked ? "utenti" : null,
+          document.getElementById("permAudit").checked ? "audit" : null
+        ].filter(Boolean);
         if (!username || !password) {
           return showResult(userResult, "Inserisci username e password.", false);
         }
         const res = await fetch("/users", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password })
+          body: JSON.stringify({ username, password, permissions })
         });
         if (!res.ok) {
           const err = await res.json();
@@ -445,6 +506,31 @@
         }
         const data = await res.json();
         showResult(userResult, `Utente creato: ${data.username}`);
+        await refreshUsers();
+      });
+
+      userTable.addEventListener("click", async (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const button = target.closest("button[data-user]");
+        if (!button) return;
+        const row = button.closest("tr");
+        if (!row) return;
+        const userId = button.getAttribute("data-user");
+        const isActive = row.querySelector("[data-active]")?.checked || false;
+        const permissions = Array.from(row.querySelectorAll("[data-perm]"))
+          .filter(input => input.checked)
+          .map(input => input.getAttribute("data-perm"));
+        const res = await fetch(`/users/${userId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_active: isActive, permissions })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(userResult, err.detail || "Errore aggiornamento utente.", false);
+        }
+        showResult(userResult, "Utente aggiornato.");
         await refreshUsers();
       });
 
@@ -480,9 +566,36 @@
       siteSelect.addEventListener("change", refreshStatus);
       punchSite.addEventListener("change", refreshPeople);
 
+      async function initPermissions() {
+        const res = await fetch("/me");
+        const info = await res.json();
+        const perms = info.permissions || [];
+        tabs.innerHTML = perms.map(p => `<button class="tab-btn" data-tab="${p}">${permissionLabels[p] || p}</button>`).join("");
+        const buttons = tabs.querySelectorAll(".tab-btn");
+        buttons.forEach(button => {
+          button.addEventListener("click", () => {
+            const tab = button.getAttribute("data-tab");
+            buttons.forEach(btn => btn.classList.remove("active"));
+            button.classList.add("active");
+            sections.forEach(section => {
+              section.style.display = section.getAttribute("data-section") === tab ? "grid" : "none";
+            });
+            banner.style.display = tab === "presenze" ? "flex" : "none";
+          });
+        });
+        sections.forEach(section => {
+          const name = section.getAttribute("data-section");
+          section.style.display = perms.includes(name) ? "grid" : "none";
+        });
+        banner.style.display = perms.includes("presenze") ? "flex" : "none";
+        const first = buttons[0];
+        if (first) first.click();
+      }
+
       fetchSites();
       refreshUsers();
       refreshAudit();
+      initPermissions();
     </script>
   </body>
 </html>
