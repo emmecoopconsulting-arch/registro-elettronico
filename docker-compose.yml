@@ -1,0 +1,29 @@
+services:
+  db:
+    image: postgres:16
+    container_name: presenze_db
+    environment:
+      POSTGRES_DB: presenze
+      POSTGRES_USER: presenze
+      POSTGRES_PASSWORD: presenze_dev_pw
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ./app
+    container_name: presenze_app
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql+psycopg://presenze:presenze_dev_pw@db:5432/presenze
+      APP_INIT_DB: "true"
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  db_data:
