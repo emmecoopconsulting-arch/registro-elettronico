@@ -54,6 +54,12 @@
         margin-bottom: 16px;
         flex-wrap: wrap;
       }
+      .tabs {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
       .tab-btn {
         background: var(--card);
         border: 1px solid var(--border);
@@ -244,6 +250,40 @@
           <div id="punchResult" class="result" hidden></div>
         </section>
         <section class="card">
+          <h2>Ingresso/Uscita rapida</h2>
+          <div class="row">
+            <div>
+              <label for="quickName">Nome persona (autocomplete)</label>
+              <input id="quickName" list="peopleList" placeholder="Inizia a digitare..." />
+              <datalist id="peopleList"></datalist>
+            </div>
+            <div>
+              <label>Azioni</label>
+              <div class="row two">
+                <button class="secondary" id="quickEnter">Entra</button>
+                <button class="warn" id="quickExit" disabled>Esci</button>
+              </div>
+            </div>
+          </div>
+          <div id="quickResult" class="result" hidden></div>
+          <div class="status" style="margin-top: 16px;">
+            <strong>Presenze attive</strong>
+            <span class="muted">Conteggio permanenza in tempo reale.</span>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Persona</th>
+                  <th>Entrata</th>
+                  <th>Durata</th>
+                </tr>
+              </thead>
+              <tbody id="liveTable"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
           <div class="status">
             <h2>Stato presenze</h2>
             <span id="statusCount" class="muted"></span>
@@ -337,19 +377,27 @@
       const tabs = document.getElementById("tabs");
       const userTable = document.getElementById("userTable");
       const auditTable = document.getElementById("auditTable");
+      const liveTable = document.getElementById("liveTable");
 
       const siteResult = document.getElementById("siteResult");
       const personResult = document.getElementById("personResult");
       const punchResult = document.getElementById("punchResult");
       const userResult = document.getElementById("userResult");
+      const quickResult = document.getElementById("quickResult");
       const sections = Array.from(document.querySelectorAll("[data-section]"));
       const banner = document.querySelector(".banner");
+      const quickName = document.getElementById("quickName");
+      const quickEnter = document.getElementById("quickEnter");
+      const quickExit = document.getElementById("quickExit");
+      const peopleList = document.getElementById("peopleList");
 
       const permissionLabels = {
         presenze: "Presenze",
         utenti: "Utenti",
         audit: "Audit"
       };
+      const activeSessions = new Map();
+      let peopleIndex = [];
 
       const showResult = (el, message, ok = true) => {
         el.hidden = false;
@@ -385,6 +433,8 @@
         }
         const res = await fetch(`/people?site_id=${siteId}`);
         const people = await res.json();
+        peopleIndex = people;
+        peopleList.innerHTML = people.map(p => `<option value="${p.full_name}"></option>`).join("");
         const options = ['<option value="">-- usa badge --</option>'].concat(
           people.map(p => `<option value="${p.id}">${p.full_name}</option>`)
         );
@@ -558,8 +608,75 @@
         await refreshStatus();
       }
 
+      function renderLiveTable() {
+        liveTable.innerHTML = Array.from(activeSessions.values()).map(session => `
+          <tr>
+            <td>${session.fullName}</td>
+            <td>${new Date(session.startedAt).toLocaleTimeString("it-IT")}</td>
+            <td>${session.duration}</td>
+          </tr>
+        `).join("");
+      }
+
+      function updateDurations() {
+        const now = Date.now();
+        activeSessions.forEach((session, key) => {
+          const diff = Math.max(0, Math.floor((now - session.startedAt) / 1000));
+          const hours = String(Math.floor(diff / 3600)).padStart(2, "0");
+          const minutes = String(Math.floor((diff % 3600) / 60)).padStart(2, "0");
+          const seconds = String(diff % 60).padStart(2, "0");
+          session.duration = `${hours}:${minutes}:${seconds}`;
+          activeSessions.set(key, session);
+        });
+        renderLiveTable();
+      }
+
+      function resolvePersonByName(name) {
+        return peopleIndex.find(p => p.full_name.toLowerCase() === name.toLowerCase());
+      }
+
+      async function quickPunch(endpoint) {
+        const siteId = punchSite.value;
+        const name = quickName.value.trim();
+        if (!siteId || !name) {
+          return showResult(quickResult, "Seleziona una sede e inserisci un nome.", false);
+        }
+        const person = resolvePersonByName(name);
+        if (!person) {
+          return showResult(quickResult, "Persona non trovata nella sede selezionata.", false);
+        }
+        const payload = { site_id: Number(siteId), person_id: person.id };
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(quickResult, err.detail || "Errore timbratura.", false);
+        }
+        const data = await res.json();
+        showResult(quickResult, `Evento ${data.event_type} registrato alle ${new Date(data.ts).toLocaleTimeString("it-IT")}`);
+        if (endpoint === "/enter") {
+          activeSessions.set(person.id, {
+            personId: person.id,
+            fullName: person.full_name,
+            startedAt: new Date(data.ts).getTime(),
+            duration: "00:00:00"
+          });
+          quickExit.disabled = false;
+        } else {
+          activeSessions.delete(person.id);
+          quickExit.disabled = true;
+        }
+        updateDurations();
+        await refreshStatus();
+      }
+
       document.getElementById("enterBtn").addEventListener("click", () => sendPunch("/enter"));
       document.getElementById("exitBtn").addEventListener("click", () => sendPunch("/exit"));
+      quickEnter.addEventListener("click", () => quickPunch("/enter"));
+      quickExit.addEventListener("click", () => quickPunch("/exit"));
       document.getElementById("refreshStatus").addEventListener("click", refreshStatus);
       document.getElementById("refreshUsers").addEventListener("click", refreshUsers);
       document.getElementById("refreshAudit").addEventListener("click", refreshAudit);
@@ -596,6 +713,7 @@
       refreshUsers();
       refreshAudit();
       initPermissions();
+      setInterval(updateDurations, 1000);
     </script>
   </body>
 </html>
