@@ -2,8 +2,9 @@ import os
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import FastAPI, Depends, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Depends, HTTPException, Request, Form
+from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.middleware.sessions import SessionMiddleware
 from pathlib import Path
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -13,8 +14,17 @@ from db import Base, engine, get_db
 from models import Site, Person, PresenceEvent, EventType
 
 app = FastAPI(title="Presenze", version="0.1.0")
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.getenv("SESSION_SECRET", "dev-session-secret"),
+    https_only=False,
+    same_site="lax",
+)
 BASE_DIR = Path(__file__).resolve().parent
 UI_PATH = BASE_DIR / "ui" / "index.html"
+LOGIN_PATH = BASE_DIR / "ui" / "login.html"
+ADMIN_USER = os.getenv("APP_ADMIN_USER", "admin")
+ADMIN_PASS = os.getenv("APP_ADMIN_PASS", "admin")
 
 INIT_DB = os.getenv("APP_INIT_DB", "true").lower() == "true"
 
@@ -44,12 +54,42 @@ def now_utc():
 def health():
     return {"ok": True}
 
+def require_auth(request: Request):
+    if not request.session.get("user"):
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request):
+    if request.session.get("user"):
+        return RedirectResponse("/", status_code=302)
+    error = request.query_params.get("error")
+    html = LOGIN_PATH.read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("{{error}}", "Credenziali non valide." if error else ""))
+
+@app.post("/login")
+def login(request: Request, username: str = Form(...), password: str = Form(...)):
+    if username != ADMIN_USER or password != ADMIN_PASS:
+        return RedirectResponse("/login?error=1", status_code=302)
+    request.session["user"] = username
+    return RedirectResponse("/", status_code=302)
+
+@app.post("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login", status_code=302)
+
 @app.get("/", response_class=HTMLResponse)
-def ui():
+def ui(request: Request):
+    if not request.session.get("user"):
+        return RedirectResponse("/login", status_code=302)
     return HTMLResponse(UI_PATH.read_text(encoding="utf-8"))
 
 @app.post("/sites")
-def create_site(payload: SiteCreate, db: Session = Depends(get_db)):
+def create_site(
+    payload: SiteCreate,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
     existing = db.scalar(select(Site).where(Site.name == payload.name))
     if existing:
         raise HTTPException(status_code=409, detail="Site already exists")
@@ -60,11 +100,18 @@ def create_site(payload: SiteCreate, db: Session = Depends(get_db)):
     return s
 
 @app.get("/sites")
-def list_sites(db: Session = Depends(get_db)):
+def list_sites(
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
     return db.scalars(select(Site).order_by(Site.name)).all()
 
 @app.post("/people")
-def create_person(payload: PersonCreate, db: Session = Depends(get_db)):
+def create_person(
+    payload: PersonCreate,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
     # site exists?
     site = db.get(Site, payload.site_id)
     if not site:
@@ -81,7 +128,11 @@ def create_person(payload: PersonCreate, db: Session = Depends(get_db)):
     return p
 
 @app.get("/people")
-def list_people(site_id: int, db: Session = Depends(get_db)):
+def list_people(
+    site_id: int,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
     return db.scalars(
         select(Person).where(Person.site_id == site_id).order_by(Person.full_name)
     ).all()
@@ -108,7 +159,11 @@ def last_event(db: Session, site_id: int, person_id: int) -> Optional[PresenceEv
     )
 
 @app.post("/enter")
-def enter(payload: Punch, db: Session = Depends(get_db)):
+def enter(
+    payload: Punch,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
     p = resolve_person(db, payload.site_id, payload.person_id, payload.badge_code)
     le = last_event(db, payload.site_id, p.id)
     if le and le.event_type == EventType.IN.value:
@@ -121,7 +176,11 @@ def enter(payload: Punch, db: Session = Depends(get_db)):
     return {"event_id": ev.id, "person_id": p.id, "site_id": payload.site_id, "event_type": ev.event_type, "ts": ev.ts}
 
 @app.post("/exit")
-def exit_(payload: Punch, db: Session = Depends(get_db)):
+def exit_(
+    payload: Punch,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
     p = resolve_person(db, payload.site_id, payload.person_id, payload.badge_code)
     le = last_event(db, payload.site_id, p.id)
     if not le or le.event_type != EventType.IN.value:
@@ -134,7 +193,11 @@ def exit_(payload: Punch, db: Session = Depends(get_db)):
     return {"event_id": ev.id, "person_id": p.id, "site_id": payload.site_id, "event_type": ev.event_type, "ts": ev.ts}
 
 @app.get("/status/site/{site_id}")
-def status_site(site_id: int, db: Session = Depends(get_db)):
+def status_site(
+    site_id: int,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_auth),
+):
     # elenco persone + stato (IN/OUT) basato sull'ultimo evento
     people = db.scalars(select(Person).where(Person.site_id == site_id).order_by(Person.full_name)).all()
     out = []
