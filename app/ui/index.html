@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Presenze - Interfaccia</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f5f7fb;
+        --card: #ffffff;
+        --text: #1a1f36;
+        --muted: #5f6c85;
+        --accent: #2f5bea;
+        --accent-2: #00a884;
+        --warning: #f2994a;
+        --border: #e1e7f0;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+        color: var(--text);
+        background: var(--bg);
+      }
+      header {
+        background: linear-gradient(120deg, #2f5bea, #5c7cfa);
+        color: white;
+        padding: 32px 24px;
+      }
+      header .header-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header .logout button {
+        background: rgba(255, 255, 255, 0.2);
+        border: 1px solid rgba(255, 255, 255, 0.4);
+        color: white;
+        padding: 8px 16px;
+        border-radius: 999px;
+        font-size: 13px;
+      }
+      header .logout button:hover {
+        background: rgba(255, 255, 255, 0.3);
+      }
+      header h1 { margin: 0 0 8px; font-size: 28px; }
+      header p { margin: 0; opacity: 0.9; }
+      main { padding: 24px; max-width: 1200px; margin: 0 auto; }
+      .tabs {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+      .tabs {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+      .tab-btn {
+        background: var(--card);
+        border: 1px solid var(--border);
+        color: var(--text);
+        padding: 8px 16px;
+        border-radius: 999px;
+        cursor: pointer;
+        font-weight: 600;
+        margin-top: 0;
+      }
+      .tab-btn.active {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 20px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 20px;
+        box-shadow: 0 12px 24px rgba(26, 31, 54, 0.06);
+      }
+      .card h2 { margin-top: 0; font-size: 18px; }
+      label { display: block; font-size: 13px; margin-bottom: 6px; color: var(--muted); }
+      input, select, button, textarea {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        font-size: 14px;
+      }
+      input:focus, select:focus, textarea:focus {
+        outline: 2px solid rgba(47, 91, 234, 0.2);
+        border-color: var(--accent);
+      }
+      button {
+        margin-top: 12px;
+        background: var(--accent);
+        color: white;
+        border: none;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      button.secondary {
+        background: var(--accent-2);
+      }
+      button.warn {
+        background: var(--warning);
+      }
+      .row { display: grid; gap: 12px; }
+      .row.two { grid-template-columns: 1fr 1fr; }
+      .status {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .pill {
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .pill.in { background: rgba(0, 168, 132, 0.15); color: #006d56; }
+      .pill.out { background: rgba(242, 153, 74, 0.15); color: #9a4d0f; }
+      .pill.none { background: rgba(95, 108, 133, 0.1); color: var(--muted); }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th, td {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+      th { color: var(--muted); font-weight: 600; }
+      .muted { color: var(--muted); font-size: 12px; }
+      .banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .banner select { max-width: 280px; }
+      .refresh {
+        background: transparent;
+        color: var(--accent);
+        border: 1px solid rgba(47, 91, 234, 0.3);
+      }
+      .result {
+        margin-top: 12px;
+        padding: 10px 12px;
+        background: #eef2ff;
+        border-radius: 10px;
+        font-size: 13px;
+      }
+      .scroll {
+        max-height: 260px;
+        overflow-y: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-row">
+        <div>
+          <h1>Registro presenze</h1>
+          <p>Gestisci sedi, persone e timbrature in tempo reale.</p>
+        </div>
+        <form class="logout" method="post" action="/logout">
+          <button type="submit">Logout</button>
+        </form>
+      </div>
+    </header>
+    <main>
+      <div class="tabs" id="tabs"></div>
+      <div class="banner card">
+        <div>
+          <strong>Seleziona sede attiva</strong>
+          <div class="muted">I dati di stato si aggiornano in base alla sede scelta.</div>
+        </div>
+        <select id="siteSelect"></select>
+        <button class="refresh" id="refreshStatus">Aggiorna stato</button>
+      </div>
+      <div class="grid" data-section="presenze">
+        <section class="card">
+          <h2>Nuova sede</h2>
+          <div class="row">
+            <div>
+              <label for="siteName">Nome sede</label>
+              <input id="siteName" placeholder="Es. Milano HQ" />
+            </div>
+            <div>
+              <label for="siteCity">Città</label>
+              <input id="siteCity" placeholder="Milano" />
+            </div>
+          </div>
+          <button id="createSite">Crea sede</button>
+          <div id="siteResult" class="result" hidden></div>
+        </section>
+        <section class="card">
+          <h2>Nuova persona</h2>
+          <div class="row">
+            <div>
+              <label for="personSite">Sede</label>
+              <select id="personSite"></select>
+            </div>
+            <div>
+              <label for="personName">Nome completo</label>
+              <input id="personName" placeholder="Es. Mario Rossi" />
+            </div>
+            <div>
+              <label for="badgeCode">Badge (opzionale)</label>
+              <input id="badgeCode" placeholder="Es. B-001" />
+            </div>
+          </div>
+          <button id="createPerson">Crea persona</button>
+          <div id="personResult" class="result" hidden></div>
+        </section>
+        <section class="card">
+          <h2>Timbratura</h2>
+          <div class="row">
+            <div>
+              <label for="punchSite">Sede</label>
+              <select id="punchSite"></select>
+            </div>
+            <div>
+              <label for="punchPerson">Persona</label>
+              <select id="punchPerson"></select>
+            </div>
+            <div>
+              <label for="punchBadge">Badge (se non selezioni persona)</label>
+              <input id="punchBadge" placeholder="B-001" />
+            </div>
+          </div>
+          <div class="row two">
+            <button class="secondary" id="enterBtn">Entrata</button>
+            <button class="warn" id="exitBtn">Uscita</button>
+          </div>
+          <div id="punchResult" class="result" hidden></div>
+        </section>
+        <section class="card">
+          <h2>Ingresso/Uscita rapida</h2>
+          <div class="row">
+            <div>
+              <label for="quickName">Nome persona (autocomplete)</label>
+              <input id="quickName" list="peopleList" placeholder="Inizia a digitare..." />
+              <datalist id="peopleList"></datalist>
+            </div>
+            <div>
+              <label>Azioni</label>
+              <div class="row two">
+                <button class="secondary" id="quickEnter">Entra</button>
+                <button class="warn" id="quickExit" disabled>Esci</button>
+              </div>
+            </div>
+          </div>
+          <div id="quickResult" class="result" hidden></div>
+          <div class="status" style="margin-top: 16px;">
+            <strong>Presenze attive</strong>
+            <span class="muted">Conteggio permanenza in tempo reale.</span>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Persona</th>
+                  <th>Entrata</th>
+                  <th>Durata</th>
+                </tr>
+              </thead>
+              <tbody id="liveTable"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <div class="status">
+            <h2>Stato presenze</h2>
+            <span id="statusCount" class="muted"></span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Persona</th>
+                <th>Badge</th>
+                <th>Stato</th>
+                <th>Ultimo evento</th>
+              </tr>
+            </thead>
+            <tbody id="statusTable"></tbody>
+          </table>
+        </section>
+      </div>
+      <div class="grid" data-section="utenti">
+        <section class="card">
+          <h2>Gestione utenti</h2>
+          <div class="row">
+            <div>
+              <label for="newUsername">Username</label>
+              <input id="newUsername" placeholder="es. mario" />
+            </div>
+            <div>
+              <label for="newPassword">Password</label>
+              <input id="newPassword" type="password" placeholder="••••••" />
+            </div>
+            <div>
+              <label>Permessi</label>
+              <div class="row">
+                <label><input type="checkbox" id="permPresenze" checked /> Presenze</label>
+                <label><input type="checkbox" id="permUtenti" /> Utenti</label>
+                <label><input type="checkbox" id="permAudit" /> Audit</label>
+                <label><input type="checkbox" id="permStorico" /> Storico</label>
+              </div>
+            </div>
+          </div>
+          <button id="createUser">Crea utente</button>
+          <div id="userResult" class="result" hidden></div>
+          <div class="status" style="margin-top: 16px;">
+            <strong>Utenti registrati</strong>
+            <button class="refresh" id="refreshUsers">Aggiorna</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Username</th>
+                  <th>Attivo</th>
+                  <th>Permessi</th>
+                  <th>Creato</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="userTable"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Chiavi API</h2>
+          <div class="row">
+            <div>
+              <label for="apiKeyName">Nome chiave</label>
+              <input id="apiKeyName" placeholder="Es. Desktop reception" />
+            </div>
+            <div>
+              <label>Permessi</label>
+              <div class="row">
+                <label><input type="checkbox" id="apiPermPresenze" checked /> Presenze</label>
+                <label><input type="checkbox" id="apiPermUtenti" /> Utenti</label>
+                <label><input type="checkbox" id="apiPermAudit" /> Audit</label>
+                <label><input type="checkbox" id="apiPermStorico" /> Storico</label>
+              </div>
+            </div>
+          </div>
+          <button id="createApiKey">Crea chiave</button>
+          <div id="apiKeyResult" class="result" hidden></div>
+          <div class="status" style="margin-top: 16px;">
+            <strong>Chiavi attive</strong>
+            <button class="refresh" id="refreshApiKeys">Aggiorna</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th>Permessi</th>
+                  <th>Creata</th>
+                  <th>Revocata</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="apiKeysTable"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="grid" data-section="audit">
+        <section class="card">
+          <div class="status">
+            <h2>Audit log</h2>
+            <button class="refresh" id="refreshAudit">Aggiorna log</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Utente</th>
+                  <th>Azione</th>
+                  <th>Dettagli</th>
+                  <th>IP</th>
+                </tr>
+              </thead>
+              <tbody id="auditTable"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+    <script>
+      const siteSelect = document.getElementById("siteSelect");
+      const personSite = document.getElementById("personSite");
+      const punchSite = document.getElementById("punchSite");
+      const punchPerson = document.getElementById("punchPerson");
+      const statusTable = document.getElementById("statusTable");
+      const statusCount = document.getElementById("statusCount");
+      const tabs = document.getElementById("tabs");
+      const userTable = document.getElementById("userTable");
+      const auditTable = document.getElementById("auditTable");
+      const liveTable = document.getElementById("liveTable");
+      const apiKeysTable = document.getElementById("apiKeysTable");
+
+      const siteResult = document.getElementById("siteResult");
+      const personResult = document.getElementById("personResult");
+      const punchResult = document.getElementById("punchResult");
+      const userResult = document.getElementById("userResult");
+      const quickResult = document.getElementById("quickResult");
+      const apiKeyResult = document.getElementById("apiKeyResult");
+      const sections = Array.from(document.querySelectorAll("[data-section]"));
+      const banner = document.querySelector(".banner");
+      const quickName = document.getElementById("quickName");
+      const quickEnter = document.getElementById("quickEnter");
+      const quickExit = document.getElementById("quickExit");
+      const peopleList = document.getElementById("peopleList");
+      const apiKeyName = document.getElementById("apiKeyName");
+
+      const permissionLabels = {
+        presenze: "Presenze",
+        utenti: "Utenti",
+        audit: "Audit",
+        storico: "Storico"
+      };
+      const activeSessions = new Map();
+      let peopleIndex = [];
+
+      const showResult = (el, message, ok = true) => {
+        el.hidden = false;
+        el.textContent = message;
+        el.style.background = ok ? "#eef2ff" : "#fff4f4";
+        el.style.color = ok ? "#1a1f36" : "#9f1d1d";
+      };
+
+      const formatState = (state) => {
+        if (state === "IN") return '<span class="pill in">IN</span>';
+        if (state === "OUT") return '<span class="pill out">OUT</span>';
+        return '<span class="pill none">N/D</span>';
+      };
+
+      async function fetchSites() {
+        const res = await fetch("/sites");
+        const sites = await res.json();
+        const options = sites.map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+        siteSelect.innerHTML = options;
+        personSite.innerHTML = options;
+        punchSite.innerHTML = options;
+        if (sites.length > 0) {
+          await refreshPeople();
+          await refreshStatus();
+        }
+      }
+
+      async function refreshPeople() {
+        const siteId = punchSite.value;
+        if (!siteId) {
+          punchPerson.innerHTML = "";
+          return;
+        }
+        const res = await fetch(`/people?site_id=${siteId}`);
+        const people = await res.json();
+        peopleIndex = people;
+        peopleList.innerHTML = people.map(p => `<option value="${p.full_name}"></option>`).join("");
+        const options = ['<option value="">-- usa badge --</option>'].concat(
+          people.map(p => `<option value="${p.id}">${p.full_name}</option>`)
+        );
+        punchPerson.innerHTML = options.join("");
+      }
+
+      async function refreshStatus() {
+        const siteId = siteSelect.value;
+        if (!siteId) return;
+        const res = await fetch(`/status/site/${siteId}`);
+        const data = await res.json();
+        statusCount.textContent = `${data.people.length} persone`;
+        statusTable.innerHTML = data.people.map(p => `
+          <tr>
+            <td>${p.full_name}</td>
+            <td>${p.badge_code || "-"}</td>
+            <td>${formatState(p.state)}</td>
+            <td>${p.last_ts ? new Date(p.last_ts).toLocaleString("it-IT") : "-"}</td>
+          </tr>
+        `).join("");
+      }
+
+      async function refreshUsers() {
+        const res = await fetch("/users");
+        const users = await res.json();
+        userTable.innerHTML = users.map(u => {
+          const perms = new Set(u.permissions || []);
+          return `
+            <tr>
+              <td>${u.username}</td>
+              <td><label><input type="checkbox" data-active ${u.is_active ? "checked" : ""}/> Attivo</label></td>
+              <td>
+                <label><input type="checkbox" data-perm="presenze" ${perms.has("presenze") ? "checked" : ""}/> P</label>
+                <label><input type="checkbox" data-perm="utenti" ${perms.has("utenti") ? "checked" : ""}/> U</label>
+                <label><input type="checkbox" data-perm="audit" ${perms.has("audit") ? "checked" : ""}/> A</label>
+                <label><input type="checkbox" data-perm="storico" ${perms.has("storico") ? "checked" : ""}/> S</label>
+              </td>
+              <td>${u.created_at ? new Date(u.created_at).toLocaleString("it-IT") : "-"}</td>
+              <td>
+                <button class="refresh" data-user="${u.id}">Salva</button>
+              </td>
+            </tr>
+          `;
+        }).join("");
+      }
+
+      async function refreshAudit() {
+        const res = await fetch("/audit-logs?limit=150");
+        const logs = await res.json();
+        auditTable.innerHTML = logs.map(l => `
+          <tr>
+            <td>${l.ts ? new Date(l.ts).toLocaleString("it-IT") : "-"}</td>
+            <td>${l.username || "-"}</td>
+            <td>${l.action}</td>
+            <td>${l.details || "-"}</td>
+            <td>${l.ip_address || "-"}</td>
+          </tr>
+        `).join("");
+      }
+
+      async function refreshApiKeys() {
+        const res = await fetch("/api-keys");
+        const keys = await res.json();
+        apiKeysTable.innerHTML = keys.map(key => `
+          <tr>
+            <td>${key.name}</td>
+            <td>${(key.permissions || []).map(p => permissionLabels[p] || p).join(", ")}</td>
+            <td>${key.created_at ? new Date(key.created_at).toLocaleString("it-IT") : "-"}</td>
+            <td>${key.revoked_at ? new Date(key.revoked_at).toLocaleString("it-IT") : "-"}</td>
+            <td>
+              ${key.revoked_at ? "" : `<button class="warn" data-revoke="${key.id}">Revoca</button>`}
+            </td>
+          </tr>
+        `).join("");
+      }
+
+      document.getElementById("createSite").addEventListener("click", async () => {
+        const name = document.getElementById("siteName").value.trim();
+        const city = document.getElementById("siteCity").value.trim();
+        if (!name) return showResult(siteResult, "Inserisci il nome della sede.", false);
+        const res = await fetch("/sites", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, city: city || null })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(siteResult, err.detail || "Errore creazione sede.", false);
+        }
+        const data = await res.json();
+        showResult(siteResult, `Sede creata: ${data.name}`);
+        await fetchSites();
+      });
+
+      document.getElementById("createPerson").addEventListener("click", async () => {
+        const siteId = personSite.value;
+        const full_name = document.getElementById("personName").value.trim();
+        const badge_code = document.getElementById("badgeCode").value.trim();
+        if (!siteId || !full_name) {
+          return showResult(personResult, "Seleziona sede e inserisci il nome completo.", false);
+        }
+        const res = await fetch("/people", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ site_id: Number(siteId), full_name, badge_code: badge_code || null })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(personResult, err.detail || "Errore creazione persona.", false);
+        }
+        const data = await res.json();
+        showResult(personResult, `Persona creata: ${data.full_name}`);
+        await refreshPeople();
+        await refreshStatus();
+      });
+
+      document.getElementById("createUser").addEventListener("click", async () => {
+        const username = document.getElementById("newUsername").value.trim();
+        const password = document.getElementById("newPassword").value.trim();
+        const permissions = [
+          document.getElementById("permPresenze").checked ? "presenze" : null,
+          document.getElementById("permUtenti").checked ? "utenti" : null,
+          document.getElementById("permAudit").checked ? "audit" : null,
+          document.getElementById("permStorico").checked ? "storico" : null
+        ].filter(Boolean);
+        if (!username || !password) {
+          return showResult(userResult, "Inserisci username e password.", false);
+        }
+        const res = await fetch("/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password, permissions })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(userResult, err.detail || "Errore creazione utente.", false);
+        }
+        const data = await res.json();
+        showResult(userResult, `Utente creato: ${data.username}`);
+        await refreshUsers();
+      });
+
+      document.getElementById("createApiKey").addEventListener("click", async () => {
+        const name = apiKeyName.value.trim();
+        const permissions = [
+          document.getElementById("apiPermPresenze").checked ? "presenze" : null,
+          document.getElementById("apiPermUtenti").checked ? "utenti" : null,
+          document.getElementById("apiPermAudit").checked ? "audit" : null,
+          document.getElementById("apiPermStorico").checked ? "storico" : null
+        ].filter(Boolean);
+        if (!name) {
+          return showResult(apiKeyResult, "Inserisci un nome per la chiave.", false);
+        }
+        const res = await fetch("/api-keys", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, permissions })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(apiKeyResult, err.detail || "Errore creazione chiave.", false);
+        }
+        const data = await res.json();
+        showResult(apiKeyResult, `Chiave creata: ${data.token}`);
+        await refreshApiKeys();
+      });
+
+      apiKeysTable.addEventListener("click", async (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const button = target.closest("button[data-revoke]");
+        if (!button) return;
+        const keyId = button.getAttribute("data-revoke");
+        const res = await fetch(`/api-keys/${keyId}`, { method: "DELETE" });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(apiKeyResult, err.detail || "Errore revoca chiave.", false);
+        }
+        showResult(apiKeyResult, "Chiave revocata.");
+        await refreshApiKeys();
+      });
+
+      userTable.addEventListener("click", async (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const button = target.closest("button[data-user]");
+        if (!button) return;
+        const row = button.closest("tr");
+        if (!row) return;
+        const userId = button.getAttribute("data-user");
+        const isActive = row.querySelector("[data-active]")?.checked || false;
+        const permissions = Array.from(row.querySelectorAll("[data-perm]"))
+          .filter(input => input.checked)
+          .map(input => input.getAttribute("data-perm"));
+        const res = await fetch(`/users/${userId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_active: isActive, permissions })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(userResult, err.detail || "Errore aggiornamento utente.", false);
+        }
+        showResult(userResult, "Utente aggiornato.");
+        await refreshUsers();
+      });
+
+      async function sendPunch(endpoint) {
+        const siteId = punchSite.value;
+        const personId = punchPerson.value;
+        const badgeCode = document.getElementById("punchBadge").value.trim();
+        if (!siteId || (!personId && !badgeCode)) {
+          return showResult(punchResult, "Seleziona una persona o inserisci un badge.", false);
+        }
+        const payload = { site_id: Number(siteId) };
+        if (personId) payload.person_id = Number(personId);
+        if (badgeCode) payload.badge_code = badgeCode;
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(punchResult, err.detail || "Errore timbratura.", false);
+        }
+        const data = await res.json();
+        showResult(punchResult, `Evento registrato: ${data.event_type} alle ${new Date(data.ts).toLocaleTimeString("it-IT")}`);
+        await refreshStatus();
+      }
+
+      function renderLiveTable() {
+        liveTable.innerHTML = Array.from(activeSessions.values()).map(session => `
+          <tr>
+            <td>${session.fullName}</td>
+            <td>${new Date(session.startedAt).toLocaleTimeString("it-IT")}</td>
+            <td>${session.duration}</td>
+          </tr>
+        `).join("");
+      }
+
+      function updateDurations() {
+        const now = Date.now();
+        activeSessions.forEach((session, key) => {
+          const diff = Math.max(0, Math.floor((now - session.startedAt) / 1000));
+          const hours = String(Math.floor(diff / 3600)).padStart(2, "0");
+          const minutes = String(Math.floor((diff % 3600) / 60)).padStart(2, "0");
+          const seconds = String(diff % 60).padStart(2, "0");
+          session.duration = `${hours}:${minutes}:${seconds}`;
+          activeSessions.set(key, session);
+        });
+        renderLiveTable();
+      }
+
+      function resolvePersonByName(name) {
+        return peopleIndex.find(p => p.full_name.toLowerCase() === name.toLowerCase());
+      }
+
+      async function quickPunch(endpoint) {
+        const siteId = punchSite.value;
+        const name = quickName.value.trim();
+        if (!siteId || !name) {
+          return showResult(quickResult, "Seleziona una sede e inserisci un nome.", false);
+        }
+        const person = resolvePersonByName(name);
+        if (!person) {
+          return showResult(quickResult, "Persona non trovata nella sede selezionata.", false);
+        }
+        const payload = { site_id: Number(siteId), person_id: person.id };
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          return showResult(quickResult, err.detail || "Errore timbratura.", false);
+        }
+        const data = await res.json();
+        showResult(quickResult, `Evento ${data.event_type} registrato alle ${new Date(data.ts).toLocaleTimeString("it-IT")}`);
+        if (endpoint === "/enter") {
+          activeSessions.set(person.id, {
+            personId: person.id,
+            fullName: person.full_name,
+            startedAt: new Date(data.ts).getTime(),
+            duration: "00:00:00"
+          });
+          quickExit.disabled = false;
+        } else {
+          activeSessions.delete(person.id);
+          quickExit.disabled = true;
+        }
+        updateDurations();
+        await refreshStatus();
+      }
+
+      document.getElementById("enterBtn").addEventListener("click", () => sendPunch("/enter"));
+      document.getElementById("exitBtn").addEventListener("click", () => sendPunch("/exit"));
+      quickEnter.addEventListener("click", () => quickPunch("/enter"));
+      quickExit.addEventListener("click", () => quickPunch("/exit"));
+      document.getElementById("refreshStatus").addEventListener("click", refreshStatus);
+      document.getElementById("refreshUsers").addEventListener("click", refreshUsers);
+      document.getElementById("refreshAudit").addEventListener("click", refreshAudit);
+      document.getElementById("refreshApiKeys").addEventListener("click", refreshApiKeys);
+      siteSelect.addEventListener("change", refreshStatus);
+      punchSite.addEventListener("change", refreshPeople);
+
+      async function initPermissions() {
+        const res = await fetch("/me");
+        const info = await res.json();
+        const perms = info.permissions || [];
+        tabs.innerHTML = perms.map(p => `<button class="tab-btn" data-tab="${p}">${permissionLabels[p] || p}</button>`).join("");
+        const buttons = tabs.querySelectorAll(".tab-btn");
+        buttons.forEach(button => {
+          button.addEventListener("click", () => {
+            const tab = button.getAttribute("data-tab");
+            buttons.forEach(btn => btn.classList.remove("active"));
+            button.classList.add("active");
+            sections.forEach(section => {
+              section.style.display = section.getAttribute("data-section") === tab ? "grid" : "none";
+            });
+            banner.style.display = tab === "presenze" ? "flex" : "none";
+          });
+        });
+        sections.forEach(section => {
+          const name = section.getAttribute("data-section");
+          section.style.display = perms.includes(name) ? "grid" : "none";
+        });
+        banner.style.display = perms.includes("presenze") ? "flex" : "none";
+        const first = buttons[0];
+        if (first) first.click();
+      }
+
+      fetchSites();
+      refreshUsers();
+      refreshAudit();
+      refreshApiKeys();
+      initPermissions();
+      setInterval(updateDurations, 1000);
+    </script>
+  </body>
+</html>
